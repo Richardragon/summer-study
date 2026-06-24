@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  {% if stats.total %}
+  <div class="metric-grid">
+    <div><b>{{ stats.accuracy }}</b><span>裂缝识别准确率</span></div>
+    <div><b>{{ stats.precision }}</b><span>精确率</span></div>
+    <div><b>{{ stats.recall }}</b><span>召回率</span></div>
+    <div><b>{{ stats.false_positive_rate }}</b><span>误报率</span></div>
+  </div>
+  <p class="muted">当前统计沿用裂缝人工标签，后续可扩展锈蚀专项指标。</p>
+  {% else %}
+  <p class="empty">暂无人工复核结果。完成复核后，这里会显示识别质量指标。</p>
+  {% endif %}
+</section>
+<section class="panel table-panel">
+  <h2>已复核样本</h2>
+  <table><thead><tr><th>ID</th><th>VLM 裂缝</th><th>人工裂缝</th><th>最高置信度</th></tr></thead>
+  <tbody>{% for row in rows %}<tr><td>{{ row.id }}</td><td>{{ '有' if row.has_crack else '无' }}</td><td>{{ row.human_has_crack }}</td><td>{{ row.confidence }}</td></tr>{% else %}<tr><td colspan="4">暂无数据</td></tr>{% endfor %}</tbody></table>
+</section>
+{% endblock %}

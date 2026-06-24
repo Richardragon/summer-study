@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block content %}
+{% if active == 'dashboard' %}
+<section class="upload-workspace">
+  <form class="upload-box" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+    <div>
+      <h2>上传多张照片</h2>
+      <p>自动按当前日期和时间分组，精确到分钟。</p>
+    </div>
+    <input type="hidden" name="upload_kind" value="photos">
+    <label class="file-picker">选择照片<input type="file" name="images" accept="image/*" multiple required></label>
+    <div class="upload-actions">
+      <button type="submit" name="upload_action" value="analyze">上传并立即识别</button>
+      <button class="secondary" type="submit" name="upload_action" value="queue">加入分组队列</button>
+    </div>
+  </form>
+
+  <form class="upload-box" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+    <div>
+      <h2>导入整个文件夹</h2>
+      <p>自动使用文件夹名称创建或匹配分组。</p>
+    </div>
+    <input type="hidden" name="upload_kind" value="folder">
+    <label class="file-picker">选择文件夹<input type="file" name="images" accept="image/*" webkitdirectory directory multiple required></label>
+    <div class="upload-actions">
+      <button type="submit" name="upload_action" value="analyze">上传并立即识别</button>
+      <button class="secondary" type="submit" name="upload_action" value="queue">加入分组队列</button>
+    </div>
+  </form>
+</section>
+
+<section class="panel filter-bar">
+  <form method="get" action="{{ url_for('index') }}">
+    <label>查看分组
+      <select name="group">
+        <option value="">全部分组</option>
+        {% for group in groups %}
+        <option value="{{ group.id }}" {{ 'selected' if selected_group == group.id else '' }}>{{ group.name }}（{{ group.image_count }}）</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="secondary" type="submit">筛选</button>
+  </form>
+</section>
+
+<form id="bulk-form" class="panel bulk-toolbar" method="post" action="{{ url_for('analyze_selected') }}">
+  <strong>已选择 <span id="selected-count">0</span> 张</strong>
+  <button type="submit">识别所选图片</button>
+  <div class="move-controls">
+    <select name="target_group_id" aria-label="目标分组">
+      <option value="">选择已有分组</option>
+      {% for group in groups %}<option value="{{ group.id }}">{{ group.name }}</option>{% endfor %}
+    </select>
+    <input type="text" name="new_group_name" maxlength="80" placeholder="或输入新分组名称">
+    <button class="secondary" type="submit" formaction="{{ url_for('move_images') }}">移动所选图片</button>
+  </div>
+</form>
+{% endif %}
+
+{% for section in sections %}
+<section class="group-section">
+  <header class="group-header">
+    <div>
+      <h2>{{ section.name }}</h2>
+      <p>{{ section.image_count }} 张图片 · {{ section.queued_count }} 张待识别</p>
+    </div>
+    {% if active == 'dashboard' %}
+    <div class="group-actions">
+      <button class="secondary select-group" type="button" data-group="{{ section.id }}">选择本组</button>
+      <form action="{{ url_for('analyze_group', group_id=section.id) }}" method="post"><button type="submit">识别该组</button></form>
+      <form class="rename-form" action="{{ url_for('rename_group', group_id=section.id) }}" method="post">
+        <input type="text" name="name" value="{{ section.name }}" maxlength="80" aria-label="分组名称" required>
+        <button class="secondary" type="submit">重命名</button>
+      </form>
+      <form class="delete-group-form" action="{{ url_for('delete_group', group_id=section.id) }}" method="post" data-name="{{ section.name }}">
+        <button class="danger" type="submit">删除分组</button>
+      </form>
+    </div>
+    {% endif %}
+  </header>
+
+  <div class="grid">
+    {% for image in section.images %}
+    <article class="card">
+      <div class="thumb-wrap">
+        {% if active == 'dashboard' %}
+        <label class="select-image" title="选择图片">
+          <input form="bulk-form" type="checkbox" name="image_ids" value="{{ image.id }}" data-group="{{ section.id }}">
+          <span>选择</span>
+        </label>
+        {% endif %}
+        <img src="{{ url_for('serve_image', filename=image.stored_name) }}" alt="{{ image.original_name }}">
+        <span class="badge {{ image.status }}">{{ {'new':'待识别','review':'待复核','auto_pass':'未见异常','annotated':'已复核'}.get(image.status, image.status) }}</span>
+      </div>
+      <div class="card-body">
+        <div class="image-heading">
+          <div><h2>{{ image.original_name }}</h2><p class="muted">{{ image.width }} × {{ image.height }} · {{ (image.file_size / 1024) | round(1) }} KB</p></div>
+          {% if image.provider %}<span class="provider">{{ '千问 VLM' if image.provider == 'dashscope_qwen' else '本地初筛' }}</span>{% endif %}
+        </div>
+
+        {% if image.confidence is not none %}
+          {% if image.defects %}
+          <div class="result-summary"><strong>检测到 {{ image.defects | length }} 处异常</strong></div>
+          <div class="defect-list">
+            {% for defect in image.defects %}
+            <section class="defect {{ defect.type }}">
+              <div class="defect-title"><strong>{{ '裂缝' if defect.type == 'crack' else '锈蚀' }}</strong><span>{{ (defect.confidence * 100) | round(1) }}%</span></div>
+              <dl class="result">
+                <div><dt>位置</dt><dd>{{ defect.location }}</dd></div><div><dt>颜色</dt><dd>{{ defect.color }}</dd></div>
+                <div><dt>形态</dt><dd>{{ defect.morphology }}</dd></div><div><dt>边界</dt><dd>{{ defect.boundary_clarity }}</dd></div>
+                <div class="wide"><dt>背景复杂度</dt><dd>{{ defect.background_complexity }}</dd></div>
+              </dl>
+            </section>
+            {% endfor %}
+          </div>
+          {% for mask in image.mask_outputs %}
+          <section class="mask-results">
+            <div class="mask-heading">
+              <strong>{{ '裂缝' if mask.type == 'crack' else '锈蚀' }}初步掩膜</strong>
+              <span>VLM定位 + OpenCV后处理</span>
+            </div>
+            <div class="mask-grid">
+              <a href="{{ url_for('serve_mask', filename=mask.mask_name) }}" target="_blank" rel="noopener">
+                <img src="{{ url_for('serve_mask', filename=mask.mask_name) }}" alt="{{ image.original_name }}的{{ '裂缝' if mask.type == 'crack' else '锈蚀' }}二值掩膜">
+                <span>二值掩膜</span>
+              </a>
+              <a href="{{ url_for('serve_mask', filename=mask.overlay_name) }}" target="_blank" rel="noopener">
+                <img src="{{ url_for('serve_mask', filename=mask.overlay_name) }}" alt="{{ image.original_name }}的{{ '裂缝' if mask.type == 'crack' else '锈蚀' }}叠加预览">
+                <span>叠加预览</span>
+              </a>
+            </div>
+            {% if mask.region_count is not none %}
+            <dl class="mask-stats">
+              <div><dt>连通区域</dt><dd>{{ mask.region_count }}</dd></div>
+              <div><dt>像素面积</dt><dd>{{ mask.pixel_area }}</dd></div>
+              <div><dt>面积占比</dt><dd>{{ (mask.area_ratio * 100) | round(3) }}%</dd></div>
+            </dl>
+            {% endif %}
+            <p class="mask-note">当前结果为初始粗掩膜，仅用于后续分割细化，暂不作为精确面积测量依据。</p>
+          </section>
+          {% endfor %}
+          {% else %}<div class="no-defect"><strong>未发现异常</strong><span>未检测到裂缝或锈蚀</span></div>{% endif %}
+        {% else %}<p class="empty">已进入队列，等待识别。</p>{% endif %}
+
+        {% if image.review_reason %}<p class="review-reason">{{ image.review_reason }}</p>{% endif %}
+        <div class="actions"><form action="{{ url_for('analyze', image_id=image.id) }}" method="post"><button class="secondary" type="submit">{{ '开始识别' if image.status == 'new' else '重新识别' }}</button></form></div>
+
+        {% if active == 'review' or image.status == 'review' %}
+        <form class="annotation" action="{{ url_for('annotate', image_id=image.id) }}" method="post">
+          <h3>人工复核</h3>
+          <div class="field-row">
+            <label>是否存在裂缝<select name="has_crack"><option value="yes">有</option><option value="no">无</option><option value="uncertain">不确定</option></select></label>
+            <label>是否存在锈蚀<select name="has_corrosion"><option value="yes">有</option><option value="no">无</option><option value="uncertain">不确定</option></select></label>
+          </div>
+          <input type="hidden" name="direction" value="uncertain"><input type="hidden" name="branching" value="uncertain"><input type="hidden" name="background_strength" value="medium">
+          <label>图像质量<select name="image_quality"><option value="normal">正常</option><option value="blur">模糊</option><option value="overexposed">过曝</option><option value="too_dark">过暗</option><option value="occluded">有遮挡</option></select></label>
+          <label>复核备注<textarea name="note" rows="2" placeholder="记录误判原因、异常特征或处理建议"></textarea></label>
+          <button type="submit">保存复核结果</button>
+        </form>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+<div class="empty-state"><h2>{{ '暂无待复核图片' if active == 'review' else '还没有图片' }}</h2><p>{{ '识别出的异常图片会显示在这里。' if active == 'review' else '上传照片或文件夹后即可开始识别。' }}</p></div>
+{% endfor %}
+{% endblock %}

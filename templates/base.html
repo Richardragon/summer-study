@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>混凝土结构损伤识别系统</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <h1>混凝土结构损伤识别系统</h1>
+        <p>裂缝与锈蚀识别、特征提取、人工复核</p>
+      </div>
+      <nav aria-label="主导航">
+        <a class="{{ 'active' if active == 'dashboard' else '' }}" href="{{ url_for('index') }}">识别工作台</a>
+        <a class="{{ 'active' if active == 'review' else '' }}" href="{{ url_for('review') }}">复核队列</a>
+        <a class="{{ 'active' if active == 'metrics' else '' }}" href="{{ url_for('metrics') }}">统计</a>
+      </nav>
+    </header>
+    <main>
+      <section class="stats" aria-label="任务统计">
+        <div><b>{{ counts.total }}</b><span>总图片</span></div>
+        <div><b>{{ counts.new }}</b><span>待识别</span></div>
+        <div><b>{{ counts.pending_review }}</b><span>待复核</span></div>
+        <div><b>{{ counts.auto_pass }}</b><span>未见异常</span></div>
+        <div><b>{{ counts.annotated }}</b><span>已复核</span></div>
+      </section>
+      {% block content %}{% endblock %}
+    </main>
+  </body>
+</html>
